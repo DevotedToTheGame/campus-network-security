@@ -1,0 +1,160 @@
+name: campus-network-security
+
+topology:
+  nodes:
+    # Central Router / Firewall
+    router:
+      kind: linux
+      image: alpine:latest
+      binds:
+        - config/iptables.rules:/etc/iptables.rules:ro
+      exec:
+        - apk add --no-cache iptables
+        - ip addr add 10.10.10.1/24 dev eth1
+        - ip addr add 10.10.20.1/24 dev eth2
+        - ip addr add 10.10.30.1/24 dev eth3
+        - ip addr add 10.10.40.1/24 dev eth4
+        - ip link set eth1 up
+        - ip link set eth2 up
+        - ip link set eth3 up
+        - ip link set eth4 up
+        - sysctl -w net.ipv4.ip_forward=1
+        - sh -c "iptables-restore < /etc/iptables.rules"
+
+    # Student Layer 2 Switch
+    sw-student:
+      kind: linux
+      image: alpine:latest
+      exec:
+        - ip link add br0 type bridge
+        - ip link set eth1 master br0
+        - ip link set eth2 master br0
+        - ip link set eth1 up
+        - ip link set eth2 up
+        - ip link set br0 up
+
+    # Faculty Layer 2 Switch
+    sw-faculty:
+      kind: linux
+      image: alpine:latest
+      exec:
+        - ip link add br0 type bridge
+        - ip link set eth1 master br0
+        - ip link set eth2 master br0
+        - ip link set eth1 up
+        - ip link set eth2 up
+        - ip link set br0 up
+
+    # IT Admin Layer 2 Switch
+    sw-admin:
+      kind: linux
+      image: alpine:latest
+      exec:
+        - ip link add br0 type bridge
+        - ip link set eth1 master br0
+        - ip link set eth2 master br0
+        - ip link set eth1 up
+        - ip link set eth2 up
+        - ip link set br0 up
+
+    # Services Layer 2 Switch
+    sw-services:
+      kind: linux
+      image: alpine:latest
+      exec:
+        - ip link add br0 type bridge
+        - ip link set eth1 master br0
+        - ip link set eth2 master br0
+        - ip link set eth3 master br0
+        - ip link set eth4 master br0
+        - ip link set eth1 up
+        - ip link set eth2 up
+        - ip link set eth3 up
+        - ip link set eth4 up
+        - ip link set br0 up
+
+    # Student Client
+    student-client:
+      kind: linux
+      image: alpine:latest
+      exec:
+        - apk add --no-cache curl netcat-openbsd
+        - ip addr add 10.10.10.10/24 dev eth1
+        - ip link set eth1 up
+        - ip route replace default via 10.10.10.1
+
+    # Faculty Client
+    faculty-client:
+      kind: linux
+      image: alpine:latest
+      exec:
+        - apk add --no-cache curl netcat-openbsd
+        - ip addr add 10.10.20.10/24 dev eth1
+        - ip link set eth1 up
+        - ip route replace default via 10.10.20.1
+
+    # IT Admin Client
+    admin-client:
+      kind: linux
+      image: alpine:latest
+      exec:
+        - apk add --no-cache curl netcat-openbsd
+        - ip addr add 10.10.30.10/24 dev eth1
+        - ip link set eth1 up
+        - ip route replace default via 10.10.30.1
+
+    # ModSecurity WAF Proxy
+    waf-proxy:
+      kind: linux
+      image: custom-waf:latest
+      env:
+        BACKEND: "http://10.10.40.81:3000"
+        MODSEC_RULE_ENGINE: "On"
+      binds:
+        - config/modsec-custom.conf:/etc/modsecurity.d/owasp-crs/rules/RESPONSE-999-CUSTOM.conf:ro
+      exec:
+        - ip addr add 10.10.40.80/24 dev eth1
+        - ip link set eth1 up
+        - ip route replace default via 10.10.40.1
+
+    # OWASP Juice Shop Bulletin Application
+    juiceshop-app:
+      kind: linux
+      image: custom-juiceshop:latest
+      exec:
+        - ip addr add 10.10.40.81/24 dev eth1
+        - ip link set eth1 up
+        - ip route replace default via 10.10.40.1
+
+    # PostgreSQL Grading Database
+    postgres-db:
+      kind: linux
+      image: postgres:15-alpine
+      env:
+        POSTGRES_USER: postgres
+        POSTGRES_PASSWORD: postgres
+        POSTGRES_DB: grading_db
+      exec:
+        - apk add --no-cache iproute2
+        - ip addr add 10.10.40.100/24 dev eth1
+        - ip link set eth1 up
+        - ip route replace default via 10.10.40.1
+
+  links:
+    # Student Subnet
+    - endpoints: ["student-client:eth1", "sw-student:eth1"]
+    - endpoints: ["sw-student:eth2", "router:eth1"]
+
+    # Faculty Subnet
+    - endpoints: ["faculty-client:eth1", "sw-faculty:eth1"]
+    - endpoints: ["sw-faculty:eth2", "router:eth2"]
+
+    # IT Admin Subnet
+    - endpoints: ["admin-client:eth1", "sw-admin:eth1"]
+    - endpoints: ["sw-admin:eth2", "router:eth3"]
+
+    # Services Subnet
+    - endpoints: ["waf-proxy:eth1", "sw-services:eth1"]
+    - endpoints: ["juiceshop-app:eth1", "sw-services:eth2"]
+    - endpoints: ["postgres-db:eth1", "sw-services:eth3"]
+    - endpoints: ["sw-services:eth4", "router:eth4"]

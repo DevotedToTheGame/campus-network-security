@@ -1,0 +1,30 @@
+*filter
+
+:INPUT ACCEPT [0:0]
+:FORWARD DROP [0:0]
+:OUTPUT ACCEPT [0:0]
+
+# Allow established connections and related return traffic
+-A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+
+# Allow IT Admin SSH access to other campus subnets
+-A FORWARD -s 10.10.30.0/24 -d 10.10.10.0/24 -p tcp --dport 22 -j ACCEPT
+-A FORWARD -s 10.10.30.0/24 -d 10.10.20.0/24 -p tcp --dport 22 -j ACCEPT
+-A FORWARD -s 10.10.30.0/24 -d 10.10.40.0/24 -p tcp --dport 22 -j ACCEPT
+
+# Allow all client subnets to access the WAF
+-A FORWARD -s 10.10.10.0/24 -d 10.10.40.80 -p tcp --dport 8080 -j ACCEPT
+-A FORWARD -s 10.10.20.0/24 -d 10.10.40.80 -p tcp --dport 8080 -j ACCEPT
+-A FORWARD -s 10.10.30.0/24 -d 10.10.40.80 -p tcp --dport 8080 -j ACCEPT
+
+# Allow Faculty and IT Admin to access PostgreSQL
+-A FORWARD -s 10.10.20.0/24 -d 10.10.40.100 -p tcp --dport 5432 -j ACCEPT
+-A FORWARD -s 10.10.30.0/24 -d 10.10.40.100 -p tcp --dport 5432 -j ACCEPT
+
+# Block direct client access to Juice Shop
+-A FORWARD -d 10.10.40.81 -p tcp --dport 3000 -j DROP
+
+# Block all remaining unauthorized forwarded traffic
+-A FORWARD -j DROP
+
+COMMIT
